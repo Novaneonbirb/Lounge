@@ -1,0 +1,341 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Cozy Rooftop Lounge</title>
+  
+  <!-- Firebase SDKs (Compat version for simple single-file setup) -->
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    body, html {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: #0f1020;
+      color: #fff;
+    }
+
+    /* Full-screen Viewport */
+    #game-viewport {
+      width: 100vw;
+      height: 100vh;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Pan-scrolling Room Canvas */
+    #room-canvas {
+      width: 200vw; /* 2 screens wide for panning */
+      height: 100vh;
+      position: absolute;
+      top: 0;
+      left: 0;
+      display: flex;
+      transition: transform 0.6s cubic-bezier(0.25, 1, 0.5, 1);
+      background: linear-gradient(to bottom, #0f1020, #2b1f3d, #42273b);
+    }
+
+    .room-section {
+      width: 100vw;
+      height: 100vh;
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    /* Greenhouse Glass Roof & Interior Styling */
+    .glass-roof {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 40vh;
+      background: linear-gradient(135deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.02) 100%);
+      border-bottom: 2px solid rgba(255, 255, 255, 0.15);
+      pointer-events: none;
+    }
+
+    .wooden-floor {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      height: 60vh;
+      background: #362214;
+      background-image: repeating-linear-gradient(90deg, transparent, transparent 50px, rgba(0,0,0,0.15) 50px, rgba(0,0,0,0.15) 52px);
+      border-top: 6px solid #23150b;
+    }
+
+    /* UI Overlay / HUD */
+    #hud {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      right: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .hud-group {
+      display: flex;
+      gap: 15px;
+      pointer-events: auto;
+    }
+
+    .hud-button {
+      background: rgba(0, 0, 0, 0.5);
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 20px;
+      cursor: pointer;
+      font-size: 14px;
+      backdrop-filter: blur(5px);
+      transition: all 0.2s;
+    }
+
+    .hud-button:hover {
+      background: rgba(255, 255, 255, 0.2);
+      transform: translateY(-2px);
+    }
+
+    /* Pan Controls */
+    .pan-arrow {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      background: rgba(0, 0, 0, 0.4);
+      border: none;
+      color: white;
+      font-size: 24px;
+      padding: 15px 12px;
+      cursor: pointer;
+      z-index: 10;
+      border-radius: 8px;
+      transition: background 0.2s;
+    }
+    .pan-arrow:hover { background: rgba(0, 0, 0, 0.7); }
+    #pan-left { left: 20px; display: none; }
+    #pan-right { right: 20px; }
+
+    /* Auth Modal Overlay */
+    #auth-modal {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      background: rgba(10, 10, 20, 0.85);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      z-index: 100;
+      backdrop-filter: blur(8px);
+    }
+
+    .auth-card {
+      background: #1e1e2f;
+      padding: 30px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      width: 320px;
+      text-align: center;
+    }
+
+    .auth-card h2 { margin-bottom: 20px; font-weight: 500; }
+    .auth-card input {
+      width: 100%;
+      padding: 12px;
+      margin-bottom: 15px;
+      background: #13131f;
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 8px;
+      color: #fff;
+    }
+    .auth-card button {
+      width: 100%;
+      padding: 12px;
+      background: #6c5ce7;
+      border: none;
+      border-radius: 8px;
+      color: white;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .auth-card button:hover { background: #5b4cc4; }
+  </style>
+</head>
+<body>
+
+  <!-- Login Modal (Hidden automatically if user session persists) -->
+  <div id="auth-modal">
+    <div class="auth-card">
+      <h2 id="auth-title">Welcome to Rooftop Lounge</h2>
+      <input type="email" id="auth-email" placeholder="Email address" />
+      <input type="password" id="auth-password" placeholder="Password" />
+      <button id="auth-submit-btn" onclick="handleAuth()">Sign In / Register</button>
+    </div>
+  </div>
+
+  <!-- Main Game Viewport -->
+  <div id="game-viewport">
+    
+    <!-- Persistent HUD Overlay -->
+    <div id="hud">
+      <div class="hud-group">
+        <button class="hud-button" onclick="openDrawer('profile')">Profile</button>
+        <button class="hud-button" onclick="openDrawer('gacha')">Wish / Gacha</button>
+      </div>
+      <div class="hud-group">
+        <button class="hud-button" onclick="logoutUser()">Sign Out</button>
+      </div>
+    </div>
+
+    <!-- Panning Room Canvas -->
+    <button class="pan-arrow" id="pan-left" onclick="panRoom(0)">&#10094;</button>
+    <button class="pan-arrow" id="pan-right" onclick="panRoom(1)">&#10095;</button>
+
+    <div id="room-canvas">
+      <!-- Section 1: Main Lounge -->
+      <div class="room-section">
+        <div class="glass-roof"></div>
+        <div class="wooden-floor">
+          <!-- Lounge furniture or plush rugs can go here -->
+        </div>
+      </div>
+
+      <!-- Section 2: TV Corner Nook -->
+      <div class="room-section" style="background: linear-gradient(to bottom, #100f20, #1f1b30, #2e2135);">
+        <div class="glass-roof"></div>
+        <div class="wooden-floor" style="background-color: #2b1b10;">
+          <!-- TV media console area -->
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // --- FIREBASE CONFIGURATION ---
+    // Replace these placeholder values with your actual Firebase project config from the Firebase Console
+    const firebaseConfig = {
+      apiKey: "YOUR_API_KEY",
+      authDomain: "YOUR_AUTH_DOMAIN",
+      projectId: "YOUR_PROJECT_ID",
+      storageBucket: "YOUR_STORAGE_BUCKET",
+      messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+      appId: "YOUR_APP_ID"
+    };
+
+    // Initialize Firebase
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+
+    // Set local persistence so users stay logged in across refreshes and browser closures
+    auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)
+      .catch((error) => {
+        console.error("Persistence error:", error);
+      });
+
+    // --- PERSISTENT AUTH STATE LISTENER ---
+    // Fires automatically on load to check if a session already exists in browser storage
+    auth.onAuthStateChanged((user) => {
+      const authModal = document.getElementById('auth-modal');
+      if (user) {
+        console.log("User is logged in:", user.email);
+        authModal.style.display = 'none'; // Hide login popup
+        loadUserData(user.uid);
+      } else {
+        console.log("No user logged in. Showing auth modal.");
+        authModal.style.display = 'flex'; // Show login popup
+      }
+    });
+
+    // --- AUTHENTICATION HANDLER ---
+    async function handleAuth() {
+      const email = document.getElementById('auth-email').value;
+      const password = document.getElementById('auth-password').value;
+
+      if (!email || !password) {
+        alert("Please enter both email and password.");
+        return;
+      }
+
+      try {
+        // Try signing in first
+        await auth.signInWithEmailAndPassword(email, password);
+      } catch (signInError) {
+        // If account doesn't exist, automatically create one
+        try {
+          await auth.createUserWithEmailAndPassword(email, password);
+        } catch (createError) {
+          alert("Authentication error: " + createError.message);
+        }
+      }
+    }
+
+    function logoutUser() {
+      auth.signOut().then(() => {
+        console.log("User signed out.");
+      });
+    }
+
+    // --- ROOM PANNING MECHANIC ---
+    let currentSection = 0;
+    function panRoom(sectionIndex) {
+      currentSection = sectionIndex;
+      const canvas = document.getElementById('room-canvas');
+      const panLeftBtn = document.getElementById('pan-left');
+      const panRightBtn = document.getElementById('pan-right');
+
+      if (currentSection === 1) {
+        canvas.style.transform = 'translateX(-100vw)';
+        panLeftBtn.style.display = 'block';
+        panRightBtn.style.display = 'none';
+      } else {
+        canvas.style.transform = 'translateX(0vw)';
+        panLeftBtn.style.display = 'none';
+        panRightBtn.style.display = 'block';
+      }
+    }
+
+    // --- PLACEHOLDER USER DATA LOADER ---
+    function loadUserData(uid) {
+      // Future hook: fetch unlocked characters and gacha inventory from Firestore here
+      const userRef = db.collection('users').doc(uid);
+      userRef.get().then((doc) => {
+        if (!doc.exists) {
+          // Initialize new user document in Firestore if it's their first time
+          userRef.set({
+            createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+            currency: 100,
+            unlockedCharacters: []
+          });
+        }
+      });
+    }
+
+    function openDrawer(type) {
+      alert("Opening " + type + " drawer! (Gacha & inventory system coming up next)");
+    }
+  </script>
+</body>
+</html>
