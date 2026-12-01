@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -171,7 +170,8 @@
       img.src = cloudImageSources[Math.floor(Math.random() * cloudImageSources.length)];
       img.className = 'sparse-cloud-item';
 
-      const laneTopMap = { 0: '8%', 1: '20%' };
+      // Kept nicely in the upper sky portion
+      const laneTopMap = { 0: '4%', 1: '12%' };
       img.style.top = laneTopMap[selectedLane];
 
       const duration = 90 + Math.random() * 40;
@@ -186,7 +186,7 @@
       }, duration * 1000);
     }
 
-    // --- Shooting Star Spawner Logic ---
+    // --- Shooting Star Spawner Logic (Strictly Top 1/4) ---
     const shootingStarUrls = [
       'https://i.imgur.com/XiqVu1r.png',
       'https://i.imgur.com/2fCgbeD.png',
@@ -202,8 +202,9 @@
       img.src = shootingStarUrls[Math.floor(Math.random() * shootingStarUrls.length)];
       img.className = 'shooting-star-item';
 
-      const randomTop = 10 + Math.random() * 15; 
-      const randomLeft = 25 + Math.random() * 50; 
+      // Restricted strictly to the top 25% (top 1/4) of the screen
+      const randomTop = 2 + Math.random() * 18; 
+      const randomLeft = 20 + Math.random() * 60; 
       img.style.top = randomTop + '%';
       img.style.left = randomLeft + '%';
 
@@ -274,8 +275,9 @@
     }
 
     #city-layer { z-index: 5; background: transparent; }
-    #cloud-layer { z-index: 8; background: transparent; }
-    #star-layer { z-index: 10; background: transparent; }
+    /* Cloud layer overflow set to visible so clouds don't get awkwardly clipped vertically */
+    #cloud-layer { z-index: 8; background: transparent; overflow: visible; }
+    #star-layer { z-index: 10; background: transparent; overflow: visible; }
     #room-layer { z-index: 20; background: transparent; }
     #foreground-layer { z-index: 30; background: transparent; }
 
@@ -294,7 +296,7 @@
       height: auto;
       object-fit: contain;
       pointer-events: none;
-      opacity: 0.9;
+      opacity: 0.85;
       animation: driftRightToLeft linear forwards;
     }
 
@@ -303,10 +305,10 @@
       100% { transform: translateX(-110vw); }
     }
 
-    /* --- Shooting Star Animation (More West, Less South) --- */
+    /* --- Shooting Star Animation (Restricted to Top 1/4) --- */
     .shooting-star-item {
       position: absolute;
-      width: 100px;
+      width: 90px;
       height: auto;
       pointer-events: none;
       opacity: 0;
@@ -320,7 +322,7 @@
       }
       100% {
         opacity: 0;
-        transform: translate(-280px, 80px) scale(0.6);
+        transform: translate(-250px, 60px) scale(0.6);
       }
     }
 
