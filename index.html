@@ -18,7 +18,6 @@
     } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
     import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
 
-    // Your Firebase Configuration
     const firebaseConfig = {
       apiKey: "AIzaSyCTuO3ERe85l1CPg6CBvKlHTo9_d2AZEts",
       authDomain: "game-9b8b1.firebaseapp.com",
@@ -29,12 +28,10 @@
       measurementId: "G-BE5B8HNFFN"
     };
 
-    // Initialize Firebase
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
     const db = getFirestore(app);
 
-    // Register Function (Email + Username)
     window.registerUser = async function() {
       const usernameInput = document.getElementById('register-username');
       const emailInput = document.getElementById('register-email');
@@ -77,7 +74,6 @@
       }
     };
 
-    // Login Function (Email only)
     window.loginUser = async function() {
       const email = document.getElementById('login-email').value.trim();
       const pass = document.getElementById('login-password').value;
@@ -95,7 +91,6 @@
       }
     };
 
-    // Log Out Function
     window.confirmLogOut = function() {
       signOut(auth).then(() => {
         closeModal('logout-modal');
@@ -132,6 +127,10 @@
         document.getElementById('hud-username-text').innerText = displayName;
         document.getElementById('profile-name-text').innerText = displayName;
         document.getElementById('profile-status-text').innerText = "Cloud Saved";
+
+        if (typeof window.centerRoomOnLogin === 'function') {
+          window.centerRoomOnLogin();
+        }
       } else {
         landingScreen.classList.add('active');
         document.getElementById('hud-username-text').innerText = "YOU";
@@ -144,49 +143,151 @@
       updateUserUI(user);
     });
 
-    // --- Sparse Cloud Controller ---
     const cloudImageSources = [
-      'https://i.imgur.com/DU0LVQb.png',
-      'https://i.imgur.com/uatTaOW.png'
+      'https://res.cloudinary.com/ozpogcum/image/upload/v1798130164/Cloud_1.png',
+      'https://res.cloudinary.com/ozpogcum/image/upload/v1798130163/Cloud_2.png',
+      'https://res.cloudinary.com/ozpogcum/image/upload/v1798130162/Cloud_3.png',
+      'https://res.cloudinary.com/ozpogcum/image/upload/v1798130162/Cloud_4.png',
+      'https://res.cloudinary.com/ozpogcum/image/upload/v1798130162/Cloud_5.png'
     ];
-    let activeCloudCount = 0;
-    const occupiedLanes = new Set();
+
+    const activeClouds = [];
+    const maxSimultaneousClouds = 5;
+    const cloudPaddingPx = 28;
+
+    function getCloudBox(cloud) {
+      const rect = cloud.el.getBoundingClientRect();
+      const width = rect.width || (window.innerWidth * (cloud.widthPercent / 100));
+      const height = rect.height || (width * 0.55);
+      return {
+        left: cloud.x - cloudPaddingPx,
+        right: cloud.x + width + cloudPaddingPx,
+        top: cloud.y - cloudPaddingPx,
+        bottom: cloud.y + height + cloudPaddingPx,
+        width
+      };
+    }
+
+    function boxesOverlap(a, b) {
+      return !(a.right < b.left || a.left > b.right || a.bottom < b.top || a.top > b.bottom);
+    }
+
+    function wouldOverlapAny(candidateBox, ignoreCloud = null) {
+      for (const other of activeClouds) {
+        if (other === ignoreCloud) continue;
+        if (boxesOverlap(candidateBox, getCloudBox(other))) {
+          return true;
+        }
+      }
+      return false;
+    }
 
     function spawnSingleCloud() {
       const cloudLayer = document.getElementById('cloud-layer');
-      if (!cloudLayer) return;
+      if (!cloudLayer || activeClouds.length >= maxSimultaneousClouds) return;
 
-      const maxAllowed = Math.random() < 0.15 ? 3 : 2;
-      if (activeCloudCount >= maxAllowed) return;
+      const widthPercent = 13 + Math.random() * 11;
+      const estWidth = window.innerWidth * (widthPercent / 100);
+      const estHeight = estWidth * 0.55;
+      const minY = Math.max(12, window.innerHeight * 0.04);
+      const maxY = Math.max(minY + 40, window.innerHeight * 0.72 - estHeight);
 
-      const availableLanes = [0, 1].filter(lane => !occupiedLanes.has(lane));
-      if (availableLanes.length === 0) return;
+      // Separate clouds can drift left or right at varying speeds
+      const moveLeft = Math.random() < 0.78;
+      const speedMag = 11 + Math.random() * 16;
+      const vx = moveLeft ? -speedMag : speedMag;
 
-      const selectedLane = availableLanes[Math.floor(Math.random() * availableLanes.length)];
-      occupiedLanes.add(selectedLane);
-      activeCloudCount++;
+      let chosenX = null;
+      let chosenY = null;
+
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const candidateX = moveLeft
+          ? window.innerWidth + 24 + Math.random() * 140
+          : -estWidth - 24 - Math.random() * 140;
+        const candidateY = minY + Math.random() * Math.max(10, maxY - minY);
+        const candidateBox = {
+          left: candidateX - cloudPaddingPx,
+          right: candidateX + estWidth + cloudPaddingPx,
+          top: candidateY - cloudPaddingPx,
+          bottom: candidateY + estHeight + cloudPaddingPx
+        };
+
+        if (!wouldOverlapAny(candidateBox)) {
+          chosenX = candidateX;
+          chosenY = candidateY;
+          break;
+        }
+      }
+
+      if (chosenX === null || chosenY === null) return;
 
       const img = document.createElement('img');
       img.src = cloudImageSources[Math.floor(Math.random() * cloudImageSources.length)];
       img.className = 'sparse-cloud-item';
+      img.style.width = widthPercent + '%';
+      img.style.transform = `translate3d(${chosenX}px, ${chosenY}px, 0)`;
 
-      // Kept nicely in the upper sky portion
-      const laneTopMap = { 0: '4%', 1: '12%' };
-      img.style.top = laneTopMap[selectedLane];
+      const cloudObj = {
+        el: img,
+        x: chosenX,
+        y: chosenY,
+        widthPercent,
+        vx
+      };
 
-      const duration = 90 + Math.random() * 40;
-      img.style.animationDuration = duration + 's';
-
+      activeClouds.push(cloudObj);
       cloudLayer.appendChild(img);
-
-      setTimeout(() => {
-        img.remove();
-        occupiedLanes.delete(selectedLane);
-        activeCloudCount--;
-      }, duration * 1000);
     }
 
-    // --- Shooting Star Spawner Logic (Strictly Top 1/4) ---
+    function scheduleNextCloud() {
+      const nextDelay = 3500 + Math.random() * 4500;
+      setTimeout(() => {
+        spawnSingleCloud();
+        scheduleNextCloud();
+      }, nextDelay);
+    }
+
+    let lastCloudFrameTime = null;
+    function stepClouds(now) {
+      if (lastCloudFrameTime === null) lastCloudFrameTime = now;
+      const dt = Math.min((now - lastCloudFrameTime) / 1000, 0.05);
+      lastCloudFrameTime = now;
+
+      for (let i = activeClouds.length - 1; i >= 0; i--) {
+        const c = activeClouds[i];
+        const nextX = c.x + c.vx * dt;
+
+        const rect = c.el.getBoundingClientRect();
+        const width = rect.width || (window.innerWidth * (c.widthPercent / 100));
+        const height = rect.height || (width * 0.55);
+
+        const nextBox = {
+          left: nextX - cloudPaddingPx,
+          right: nextX + width + cloudPaddingPx,
+          top: c.y - cloudPaddingPx,
+          bottom: c.y + height + cloudPaddingPx
+        };
+
+        if (!wouldOverlapAny(nextBox, c)) {
+          c.x = nextX;
+        } else {
+          c.x += c.vx * 0.35 * dt;
+        }
+
+        c.el.style.transform = `translate3d(${c.x}px, ${c.y}px, 0)`;
+
+        const offLeft = c.vx < 0 && c.x + width < -140;
+        const offRight = c.vx > 0 && c.x > window.innerWidth + 140;
+
+        if (offLeft || offRight) {
+          c.el.remove();
+          activeClouds.splice(i, 1);
+        }
+      }
+
+      requestAnimationFrame(stepClouds);
+    }
+
     const shootingStarUrls = [
       'https://i.imgur.com/XiqVu1r.png',
       'https://i.imgur.com/2fCgbeD.png',
@@ -202,9 +303,9 @@
       img.src = shootingStarUrls[Math.floor(Math.random() * shootingStarUrls.length)];
       img.className = 'shooting-star-item';
 
-      // Restricted strictly to the top 25% (top 1/4) of the screen
-      const randomTop = 2 + Math.random() * 18; 
-      const randomLeft = 20 + Math.random() * 60; 
+      // Can appear across the whole background
+      const randomTop = 3 + Math.random() * 78;
+      const randomLeft = 10 + Math.random() * 82;
       img.style.top = randomTop + '%';
       img.style.left = randomLeft + '%';
 
@@ -214,15 +315,16 @@
         img.remove();
       }, 1800);
 
-      const nextInterval = 4000 + Math.random() * 5000;
+      const nextInterval = 3500 + Math.random() * 4500;
       setTimeout(spawnShootingStar, nextInterval);
     }
 
     window.addEventListener('DOMContentLoaded', () => {
-      setInterval(spawnSingleCloud, 14000);
       spawnSingleCloud();
-
-      setTimeout(spawnShootingStar, 2500);
+      setTimeout(spawnSingleCloud, 1800);
+      scheduleNextCloud();
+      requestAnimationFrame(stepClouds);
+      setTimeout(spawnShootingStar, 2000);
     });
   </script>
 
@@ -261,51 +363,143 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
+      cursor: grab;
     }
 
-    /* --- Visual Layering System --- */
+    #artwork-viewport:active {
+      cursor: grabbing;
+    }
+
     .layer {
       position: absolute;
       top: 0; left: 0; width: 100%; height: 100%;
       overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
       pointer-events: none;
     }
 
-    #city-layer { z-index: 5; background: transparent; }
-    /* Cloud layer overflow set to visible so clouds don't get awkwardly clipped vertically */
-    #cloud-layer { z-index: 8; background: transparent; overflow: visible; }
-    #star-layer { z-index: 10; background: transparent; overflow: visible; }
-    #room-layer { z-index: 20; background: transparent; }
-    #foreground-layer { z-index: 30; background: transparent; }
-
-    .layer img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      object-position: center;
-      display: block;
+    #sky-layer {
+      z-index: 1;
+      background-image: url('https://res.cloudinary.com/ozpogcum/image/upload/v1798129927/IMG_1586.png');
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
     }
 
-    /* --- Sparse Clouds --- */
+    #cloud-layer {
+      z-index: 2;
+      background: transparent;
+      overflow: hidden;
+    }
+
+    #star-layer {
+      z-index: 3;
+      background: transparent;
+      overflow: hidden;
+    }
+
+    #back-city-layer {
+      z-index: 4;
+      background-image: url('https://i.imgur.com/UjK5svU.png');
+      background-repeat: repeat-x;
+      background-position: 0px bottom;
+      background-size: auto 100%;
+    }
+
+    #front-city-layer {
+      z-index: 5;
+      background-image: url('https://i.imgur.com/dxbgpoT.png');
+      background-repeat: repeat-x;
+      background-position: 0px bottom;
+      background-size: auto 100%;
+    }
+
+    #room-layer {
+      z-index: 6;
+      background-image: url('https://res.cloudinary.com/ozpogcum/image/upload/v1798130165/Room.png');
+      background-repeat: no-repeat;
+      background-position: 0px bottom;
+      background-size: auto 100%;
+    }
+
+    /* Room-aligned props container (moves 1:1 with #room-layer) */
+    #room-props-layer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 100%;
+      z-index: 7;
+      pointer-events: none;
+      will-change: transform;
+    }
+
+    .room-prop {
+      position: absolute;
+      bottom: 0;
+      height: 100%;
+      width: auto;
+      object-fit: contain;
+      object-position: left bottom;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    #couch-prop {
+      z-index: 7;
+    }
+
+    /* Interactive sit-able region on the couch (ready for chibis later) */
+    #couch-seat-zone {
+      position: absolute;
+      left: 28%;
+      bottom: 18%;
+      width: 44%;
+      height: 18%;
+      z-index: 8;
+      pointer-events: auto;
+      cursor: pointer;
+      background: transparent;
+    }
+
+    #beanbag-prop {
+      z-index: 8;
+    }
+
+    #pillows-prop {
+      z-index: 9;
+    }
+
+    #counters-prop {
+      z-index: 9;
+    }
+
+    #tv-prop {
+      z-index: 9;
+    }
+
+    #drink-station-prop {
+      z-index: 9;
+    }
+
+    #bar-stools-prop {
+      z-index: 10;
+    }
+
+    #cushions-prop {
+      z-index: 10;
+    }
+
     .sparse-cloud-item {
       position: absolute;
-      width: 32%;
+      top: 0;
+      left: 0;
+      width: 18%;
       height: auto;
       object-fit: contain;
       pointer-events: none;
-      opacity: 0.85;
-      animation: driftRightToLeft linear forwards;
+      opacity: 0.88;
+      will-change: transform;
     }
 
-    @keyframes driftRightToLeft {
-      0% { transform: translateX(110vw); }
-      100% { transform: translateX(-110vw); }
-    }
-
-    /* --- Shooting Star Animation (Restricted to Top 1/4) --- */
     .shooting-star-item {
       position: absolute;
       width: 90px;
@@ -316,14 +510,8 @@
     }
 
     @keyframes shootWNW {
-      0% {
-        opacity: 1;
-        transform: translate(0, 0) scale(1);
-      }
-      100% {
-        opacity: 0;
-        transform: translate(-250px, 60px) scale(0.6);
-      }
+      0% { opacity: 1; transform: translate(0, 0) scale(1); }
+      100% { opacity: 0; transform: translate(-250px, 60px) scale(0.6); }
     }
 
     #top-hud {
@@ -360,7 +548,6 @@
     }
     .avatar-svg { width: 20px; height: 20px; fill: #ffffff; }
 
-    /* --- Landing / Login Screen Overlay --- */
     #landing-screen {
       position: absolute;
       top: 0; left: 0; width: 100%; height: 100%;
@@ -373,10 +560,7 @@
       transition: opacity 0.35s ease, visibility 0.35s ease;
       background: url('https://i.imgur.com/zF4vsAN.jpeg') center/cover no-repeat;
     }
-    #landing-screen.active {
-      opacity: 1;
-      visibility: visible;
-    }
+    #landing-screen.active { opacity: 1; visibility: visible; }
 
     .landing-card {
       width: 360px;
@@ -391,11 +575,7 @@
       box-shadow: 0 12px 40px rgba(0,0,0,0.5);
     }
 
-    .landing-card h2 {
-      text-align: center;
-      font-size: 24px;
-      margin-bottom: 4px;
-    }
+    .landing-card h2 { text-align: center; font-size: 24px; margin-bottom: 4px; }
 
     .auth-input {
       width: 100%;
@@ -437,20 +617,11 @@
     }
     .auth-primary-btn:hover { background: #6e7396; }
 
-    .auth-switch-row {
-      display: flex;
-      justify-content: flex-end;
-      font-size: 13px;
-    }
-
-    .auth-switch-link {
-      color: #a0a0d8;
-      cursor: pointer;
-      text-decoration: underline;
-    }
+    .auth-switch-row { display: flex; justify-content: flex-end; font-size: 13px; }
+    .auth-switch-link { color: #a0a0d8; cursor: pointer; text-decoration: underline; }
     .auth-switch-link:hover { color: #ffffff; }
 
-    /* --- Screen Pages (Genshin-style overlay windows) --- */
+    /* Standard Wish & Inventory Screen Overlay */
     .screen-page {
       position: absolute; top: 0; left: 0; width: 100%; height: 100%;
       background: rgba(15, 15, 25, 0.85); backdrop-filter: blur(20px);
@@ -460,12 +631,17 @@
     }
     .screen-page.active { opacity: 1; visibility: visible; transform: scale(1); }
 
-    .page-header { display: flex; justify-content: space-between; align-items: center; width: 100%; padding-bottom: 16px; border-bottom: 1px solid rgba(255,255,255,0.15); }
+    /* Opaque Character Screen Specific Overrides */
+    #page-characters {
+      background: #000000;
+      backdrop-filter: none;
+    }
+
+    .page-header { display: flex; justify-content: space-between; align-items: center; width: 100%; padding-bottom: 16px; border-bottom: 1px solid rgba(255,255,255,0.15); z-index: 10; }
     .page-title { font-size: 26px; font-weight: 700; }
-    .page-content { flex-grow: 1; padding-top: 24px; overflow-y: auto; }
+    .page-content { flex-grow: 1; padding-top: 24px; position: relative; overflow: hidden; }
     .close-btn { background: none; border: none; color: #fff; font-size: 24px; cursor: pointer; }
 
-    /* --- YOU Drawer --- */
     #drawer-you {
       position: absolute; top: 0; left: 0; width: 340px; height: 100%;
       background: rgba(22, 22, 32, 0.98); 
@@ -477,10 +653,7 @@
     }
     #drawer-you.active { transform: translateX(0); }
 
-    .drawer-header {
-      border-bottom: 1px solid rgba(255,255,255,0.1);
-      padding-bottom: 12px;
-    }
+    .drawer-header { border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 12px; }
 
     .profile-card { display: flex; align-items: center; gap: 14px; background: rgba(255,255,255,0.05); padding: 14px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.1); }
     .profile-info { display: flex; flex-direction: column; gap: 2px; }
@@ -490,10 +663,7 @@
     .menu-button-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
     .menu-nav-btn { width: 100%; justify-content: flex-start; border-radius: 12px; padding: 12px 16px; }
 
-    .logout-btn-wrapper {
-      margin-top: auto;
-      padding-top: 20px;
-    }
+    .logout-btn-wrapper { margin-top: auto; padding-top: 20px; }
 
     .logout-btn {
       background: rgba(235, 77, 75, 0.2);
@@ -508,11 +678,8 @@
       gap: 6px;
       transition: background 0.2s;
     }
-    .logout-btn:hover {
-      background: rgba(235, 77, 75, 0.35);
-    }
+    .logout-btn:hover { background: rgba(235, 77, 75, 0.35); }
 
-    /* --- Modal Dialog --- */
     .modal-overlay {
       position: absolute; top: 0; left: 0; width: 100%; height: 100%;
       background: rgba(0,0,0,0.6); backdrop-filter: blur(8px);
@@ -532,21 +699,403 @@
       flex-direction: column;
       gap: 16px;
     }
-    .modal-actions {
-      display: flex;
-      gap: 10px;
-      justify-content: center;
-    }
-    .modal-btn {
-      flex: 1;
-      padding: 8px 14px;
-      border-radius: 10px;
-      border: none;
-      font-weight: 600;
-      cursor: pointer;
-    }
+    .modal-actions { display: flex; gap: 10px; justify-content: center; }
+    .modal-btn { flex: 1; padding: 8px 14px; border-radius: 10px; border: none; font-weight: 600; cursor: pointer; }
     .modal-btn-yes { background: #eb4d4b; color: #fff; }
     .modal-btn-no { background: rgba(255,255,255,0.15); color: #fff; }
+
+    /* --- Solid Opaque Full-Screen Character Background Layer --- */
+    #char-screen-bg-layer {
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      z-index: 1;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    #char-screen-bg-layer img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
+      opacity: 1;
+    }
+
+    .character-screen-container {
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      height: 100%;
+      width: 100%;
+      gap: 24px;
+      overflow: hidden;
+      position: relative;
+      z-index: 2;
+    }
+
+    .char-left-panel, .sub-tab-panel {
+      position: relative;
+      z-index: 2;
+    }
+
+    .char-left-panel { display: flex; gap: 16px; height: 100%; }
+
+    .char-roster-scroll {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+      padding-right: 6px;
+      width: 64px;
+    }
+
+    .char-avatar-circle {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.1);
+      border: 2px solid rgba(255, 255, 255, 0.2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      flex-shrink: 0;
+    }
+    .char-avatar-circle.active {
+      border-color: #ffd166;
+      box-shadow: 0 0 12px rgba(255, 209, 102, 0.5);
+      background: rgba(255, 209, 102, 0.2);
+    }
+
+    .char-nav-tabs { display: flex; flex-direction: column; gap: 14px; padding-top: 8px; }
+
+    .char-nav-item {
+      font-size: 18px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.5);
+      cursor: pointer;
+      transition: color 0.2s, text-shadow 0.2s;
+    }
+    .char-nav-item.active {
+      color: #ffffff;
+      text-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
+    }
+
+    .char-center-art { display: flex; align-items: center; justify-content: center; position: relative; }
+
+    #character-art-placeholder {
+      width: 320px;
+      height: 480px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 2px dashed rgba(255, 255, 255, 0.25);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: rgba(255, 255, 255, 0.4);
+      font-size: 14px;
+      position: relative;
+      overflow: hidden;
+    }
+    #character-art-placeholder img { width: 100%; height: 100%; object-fit: contain; display: none; }
+
+    .char-right-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      background: rgba(0, 0, 0, 0.4);
+      padding: 24px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .stat-row-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .stat-label-title { font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, 0.85); }
+    .stat-val-text { font-size: 13px; font-weight: 500; color: #ffd166; }
+
+    .char-stat-bar-bg {
+      width: 100%;
+      height: 10px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 5px;
+      overflow: hidden;
+      position: relative;
+    }
+    .char-stat-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #7597de, #a0c4ff);
+      width: 0%;
+      transition: width 0.3s ease;
+    }
+
+    /* --- Genshin Sliding Tab Sub-Panels --- */
+    .sub-tab-panel {
+      width: 100%; height: 100%;
+      background: transparent;
+      display: none;
+      flex-direction: column;
+      opacity: 0;
+      transform: translateY(12px);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .sub-tab-panel.active {
+      display: flex;
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* --- Authentic Full Screen True Transparent Black Stats Overlay --- */
+    #full-stats-modal {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100vw; height: 100vh;
+      background: rgba(0, 0, 0, 0.78);
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.2s ease, visibility 0.2s ease;
+      padding: 40px 20px;
+    }
+    #full-stats-modal.active {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .genshin-full-stats-inner {
+      width: 100%;
+      max-width: 680px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    .genshin-stats-close-btn {
+      position: absolute;
+      top: 0;
+      right: 0;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      color: #fff;
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      font-size: 20px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s ease;
+      z-index: 10;
+    }
+    .genshin-stats-close-btn:hover {
+      background: rgba(255, 255, 255, 0.25);
+      transform: scale(1.05);
+    }
+
+    .genshin-stats-scrollable {
+      overflow-y: auto;
+      width: 100%;
+      height: 100%;
+      padding-top: 60px;
+      padding-right: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .genshin-stats-scrollable::-webkit-scrollbar { width: 6px; }
+    .genshin-stats-scrollable::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.05); border-radius: 3px; }
+    .genshin-stats-scrollable::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.25); border-radius: 3px; }
+
+    .genshin-section-heading {
+      font-size: 14px;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.55);
+      margin-top: 20px;
+      margin-bottom: 8px;
+      letter-spacing: 0.5px;
+    }
+    .genshin-stat-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 16px;
+      border-radius: 4px;
+      transition: background 0.15s ease;
+    }
+    .genshin-stat-row:nth-child(even) { background: rgba(255, 255, 255, 0.035); }
+    .genshin-stat-row:hover { background: rgba(255, 255, 255, 0.08); }
+    .genshin-stat-label { font-size: 15px; color: rgba(255, 255, 255, 0.9); }
+    .genshin-stat-values { display: flex; gap: 8px; font-size: 15px; font-weight: 600; align-items: center; }
+    .stat-base-val { color: #ffffff; }
+    .stat-bonus-val { color: #76e054; margin-left: 2px; }
+
+    /* 2. Weapon Screen Layout */
+    .weapon-container {
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      height: 100%;
+      gap: 32px;
+      align-items: center;
+      padding: 20px 40px;
+    }
+    .weapon-art-placeholder {
+      width: 100%;
+      height: 420px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 2px dashed rgba(255, 255, 255, 0.25);
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: rgba(255, 255, 255, 0.4);
+      font-size: 15px;
+    }
+    .weapon-info-box {
+      background: rgba(0, 0, 0, 0.4);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 16px;
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      height: 420px;
+      justify-content: space-between;
+    }
+
+    /* 3. Artifacts Screen Layout */
+    .artifacts-container {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      height: 100%;
+      padding: 20px 60px;
+    }
+    .artifact-pose-placeholder {
+      width: 340px;
+      height: 460px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 2px dashed rgba(255, 255, 255, 0.25);
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: rgba(255, 255, 255, 0.4);
+      font-size: 14px;
+    }
+    .artifact-slots-column {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      width: 300px;
+    }
+    .artifact-slot-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 12px;
+      padding: 14px 20px;
+      color: #fff;
+      font-weight: 600;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .artifact-slot-btn:hover { background: rgba(255, 255, 255, 0.18); }
+
+    /* 4. Constellation Screen Layout */
+    .constellation-container {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      height: 100%;
+      gap: 32px;
+      align-items: center;
+      padding: 20px 40px;
+    }
+    .constellation-art-placeholder {
+      width: 100%;
+      height: 440px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 2px dashed rgba(255, 255, 255, 0.25);
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: rgba(255, 255, 255, 0.4);
+      font-size: 15px;
+    }
+    .constellation-buttons-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .constellation-node-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 12px;
+      padding: 14px 20px;
+      color: #fff;
+      font-weight: 600;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      transition: background 0.2s;
+    }
+    .constellation-node-btn:hover { background: rgba(255, 255, 255, 0.18); }
+    .node-number-badge {
+      width: 24px; height: 24px; border-radius: 50%;
+      background: rgba(255,255,255,0.2); display: flex; align-items: center; justify-content: center; font-size: 12px;
+    }
+
+    /* 5. Talents Screen Layout */
+    .talents-container {
+      display: flex;
+      gap: 40px;
+      height: 100%;
+      align-items: center;
+      padding: 20px 40px;
+    }
+    .talents-list-col {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      width: 420px;
+    }
+    .talent-item-card {
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 14px;
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .talent-icon-placeholder {
+      width: 52px; height: 52px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px dashed rgba(255, 255, 255, 0.3);
+      border-radius: 10px;
+      flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center; font-size: 11px; color: rgba(255,255,255,0.5);
+    }
+
+    /* 6. Profile Screen Layout */
+    .profile-container {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      max-width: 700px;
+      margin: 40px auto;
+      background: rgba(0, 0, 0, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 16px;
+      padding: 36px;
+    }
   </style>
 </head>
 <body>
@@ -555,24 +1104,17 @@
   <div id="landing-screen" class="active">
     <div class="landing-card">
       <h2 id="auth-title">Log In</h2>
-
       <div id="auth-feedback" class="auth-feedback-box"></div>
-
-      <!-- Log In Inputs (Email only) -->
       <div id="login-fields" style="display: flex; flex-direction: column; gap: 16px;">
         <input type="email" id="login-email" class="auth-input" placeholder="Email address" />
         <input type="password" id="login-password" class="auth-input" placeholder="Password" />
       </div>
-
-      <!-- Register Inputs (Username + Email) -->
       <div id="register-fields" style="display: none; flex-direction: column; gap: 16px;">
         <input type="text" id="register-username" class="auth-input" placeholder="Username (3-16 chars)" minlength="3" maxlength="16" />
         <input type="email" id="register-email" class="auth-input" placeholder="Email address" />
         <input type="password" id="register-password" class="auth-input" placeholder="Password" />
       </div>
-
       <button id="auth-submit-btn" class="auth-primary-btn" onclick="window.loginUser()">Log In</button>
-
       <div class="auth-switch-row">
         <span id="auth-switch-btn" class="auth-switch-link" onclick="toggleAuthMode()">Create an account</span>
       </div>
@@ -581,17 +1123,23 @@
 
   <div id="game-container">
     <div id="artwork-viewport">
-      <!-- Sub-divided Parallax Sky & Background Layers -->
-      <div id="city-layer" class="layer"><img id="city-img" src="https://i.imgur.com/FPrw4sm.png" alt="City" /></div>
-      
-      <!-- Sparse Cloud Layer -->
+      <div id="sky-layer" class="layer"></div>
       <div id="cloud-layer" class="layer"></div>
-
-      <!-- Dynamic Shooting Star Layer -->
       <div id="star-layer" class="layer"></div>
-
-      <div id="room-layer" class="layer"><img id="room-img" src="https://i.imgur.com/xMkFecE.png" alt="Room" /></div>
-      <div id="foreground-layer" class="layer"><img id="foreground-img" src="https://i.imgur.com/Q0X5arP.png" alt="Foreground" /></div>
+      <div id="back-city-layer" class="layer"></div>
+      <div id="front-city-layer" class="layer"></div>
+      <div id="room-layer" class="layer"></div>
+      <div id="room-props-layer">
+        <img id="couch-prop" class="room-prop" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130166/Couch.png" alt="Couch" />
+        <div id="couch-seat-zone" data-seat-spots='[{"id":"seat-1","xRatio":0.38,"yRatio":0.74},{"id":"seat-2","xRatio":0.62,"yRatio":0.74}]' onclick="window.onCouchSeatClick && window.onCouchSeatClick(event)"></div>
+        <img id="beanbag-prop" class="room-prop" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130164/Real_beanbag.png" alt="Beanbag" />
+        <img id="pillows-prop" class="room-prop" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130165/Pillows.png" alt="Pillows" />
+        <img id="counters-prop" class="room-prop" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130163/Counters.png" alt="Counters" />
+        <img id="tv-prop" class="room-prop" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130165/Tv.png" alt="TV" />
+        <img id="drink-station-prop" class="room-prop" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130165/Drink_station.png" alt="Drink Station" />
+        <img id="bar-stools-prop" class="room-prop" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130164/Bar_stools.png" alt="Bar Stools" />
+        <img id="cushions-prop" class="room-prop" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130163/Cushions.png" alt="Cushions" />
+      </div>
     </div>
 
     <div id="top-hud">
@@ -613,23 +1161,18 @@
 
   <!-- Persistent Sturdy YOU Menu -->
   <div id="drawer-you" onclick="event.stopPropagation()">
-    <div class="drawer-header">
-      <h2>Player Profile</h2>
-    </div>
-
+    <div class="drawer-header"><h2>Player Profile</h2></div>
     <div class="profile-card">
       <div class="profile-info">
         <span id="profile-name-text" class="profile-name">Rooftop Lounge Owner</span>
         <span id="profile-status-text" class="profile-status">Not Signed In</span>
       </div>
     </div>
-
     <div class="menu-button-list">
       <button class="btn menu-nav-btn" onclick="openPage('page-achievements', event)">Achievements</button>
       <button class="btn menu-nav-btn" onclick="openPage('page-settings', event)">Settings</button>
       <button class="btn menu-nav-btn" onclick="openPage('page-mail', event)">Mail</button>
     </div>
-
     <div class="logout-btn-wrapper">
       <button class="logout-btn" onclick="openModal('logout-modal', event)">Log Out</button>
     </div>
@@ -646,18 +1189,185 @@
     </div>
   </div>
 
+  <!-- Full Stats Screen (Full-Screen True Transparent Black Overlay) -->
+  <div id="full-stats-modal" onclick="closeFullStats(event)">
+    <div class="genshin-full-stats-inner" onclick="event.stopPropagation()">
+      <button class="genshin-stats-close-btn" onclick="closeFullStats(event)">✕</button>
+      <div class="genshin-stats-scrollable" id="genshin-stats-list">
+        <!-- Dynamic stats populate here -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Wish Screen -->
   <div id="page-wish" class="screen-page" onclick="event.stopPropagation()">
     <div class="page-header"><span class="page-title">Wish System</span><button class="close-btn" onclick="closePage('page-wish', event)">✕</button></div>
     <div class="page-content"></div>
   </div>
+
+  <!-- Inventory Bag Screen -->
   <div id="page-bag" class="screen-page" onclick="event.stopPropagation()">
     <div class="page-header"><span class="page-title">Inventory Bag</span><button class="close-btn" onclick="closePage('page-bag', event)">✕</button></div>
     <div class="page-content"></div>
   </div>
+
+  <!-- Character Roster Screen -->
   <div id="page-characters" class="screen-page" onclick="event.stopPropagation()">
-    <div class="page-header"><span class="page-title">Character Roster</span><button class="close-btn" onclick="closePage('page-characters', event)">✕</button></div>
-    <div class="page-content"></div>
+    <!-- True Full-Screen Character Background Layer -->
+    <div id="char-screen-bg-layer">
+      <img id="custom-char-bg-img" src="https://i.imgur.com/IDbl526.png" alt="Hydro Background" />
+    </div>
+
+    <div class="page-header">
+      <span class="page-title">Character</span>
+      <button class="close-btn" onclick="closePage('page-characters', event)">✕</button>
+    </div>
+    <div class="page-content">
+      <div class="character-screen-container">
+        <!-- Left Roster & Navigation Tabs -->
+        <div class="char-left-panel">
+          <div id="char-roster-list" class="char-roster-scroll"></div>
+          <div class="char-nav-tabs">
+            <div class="char-nav-item active" onclick="switchCharTab('Attributes', this)">Attributes</div>
+            <div class="char-nav-item" onclick="switchCharTab('Weapon', this)">Weapon</div>
+            <div class="char-nav-item" onclick="switchCharTab('Artifacts', this)">Artifacts</div>
+            <div class="char-nav-item" onclick="switchCharTab('Constellation', this)">Constellation</div>
+            <div class="char-nav-item" onclick="switchCharTab('Talents', this)">Talents</div>
+            <div class="char-nav-item" onclick="switchCharTab('Profile', this)">Profile</div>
+          </div>
+        </div>
+
+        <!-- Right Content Panels for each Tab -->
+        <div style="position: relative; height: 100%; width: 100%; overflow: hidden; z-index: 2;">
+
+          <!-- 1. Attributes View -->
+          <div id="tab-view-Attributes" class="sub-tab-panel active">
+            <div style="display: grid; grid-template-columns: 1fr 340px; height: 100%; gap: 24px;">
+              <div class="char-center-art">
+                <div id="character-art-placeholder">
+                  <span>[ Art Placeholder ]</span>
+                  <img id="custom-character-img" src="" alt="Character Art" />
+                </div>
+              </div>
+              <div class="char-right-panel">
+                <div>
+                  <h2 id="char-name-display">Character Name</h2>
+                  <hr style="opacity: 0.2; margin: 8px 0;" />
+                </div>
+                <div>
+                  <div class="stat-row-header">
+                    <span class="stat-label-title">Lvl <span id="char-lvl-val">1</span>/90</span>
+                    <span id="char-lvl-xp-text" class="stat-val-text">0 / 1,000 EXP</span>
+                  </div>
+                  <div class="char-stat-bar-bg"><div id="char-lvl-bar" class="char-stat-bar-fill"></div></div>
+                </div>
+                <div>
+                  <div class="stat-row-header">
+                    <span class="stat-label-title">Friendship <span id="char-friendship-val">1</span></span>
+                    <span id="char-friendship-xp-text" class="stat-val-text">0 / 1,550 EXP</span>
+                  </div>
+                  <div class="char-stat-bar-bg"><div id="char-friendship-bar" class="char-stat-bar-fill" style="background: linear-gradient(90deg, #ff99c8, #fcf6bd);"></div></div>
+                </div>
+                <button class="btn" style="width: 100%; border-radius: 12px; margin-top: 8px;" onclick="openFullStats(event)">Full Stats</button>
+                <div style="margin-top: auto;">
+                  <hr style="opacity: 0.2; margin-bottom: 8px;" />
+                  <p id="char-desc-display" style="font-size: 13px; line-height: 1.4; opacity: 0.8;">Character description placeholder blurb.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. Weapon Tab -->
+          <div id="tab-view-Weapon" class="sub-tab-panel">
+            <div class="weapon-container">
+              <div class="weapon-art-placeholder">[ Character holding weapon image placeholder ]</div>
+              <div class="weapon-info-box">
+                <div>
+                  <h3 style="font-size: 22px; margin-bottom: 6px;">Weapon Name</h3>
+                  <p style="font-size: 14px; opacity: 0.7;">Base ATK / Sub-stat placeholder</p>
+                  <hr style="opacity: 0.2; margin: 16px 0;" />
+                  <p style="font-size: 13px; line-height: 1.5; opacity: 0.85;">Passive effect description placeholder for weapon ability.</p>
+                </div>
+                <button class="btn" style="width: 100%; border-radius: 12px; background: rgba(255,209,102,0.2); border-color: #ffd166;">Equip</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. Artifacts Tab -->
+          <div id="tab-view-Artifacts" class="sub-tab-panel">
+            <div class="artifacts-container">
+              <div class="artifact-pose-placeholder">[ Character in pose placeholder ]</div>
+              <div class="artifact-slots-column">
+                <button class="artifact-slot-btn">Flower of Life [Slot 1]</button>
+                <button class="artifact-slot-btn">Plume of Death [Slot 2]</button>
+                <button class="artifact-slot-btn">Sands of Eon [Slot 3]</button>
+                <button class="artifact-slot-btn">Goblet of Eonothem [Slot 4]</button>
+                <button class="artifact-slot-btn">Circlet of Logos [Slot 5]</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. Constellation Tab -->
+          <div id="tab-view-Constellation" class="sub-tab-panel">
+            <div class="constellation-container">
+              <div class="constellation-art-placeholder">[ Constellation drawing placeholder ]</div>
+              <div class="constellation-buttons-grid">
+                <button class="constellation-node-btn"><div class="node-number-badge">1</div> Constellation Lv. 1</button>
+                <button class="constellation-node-btn"><div class="node-number-badge">2</div> Constellation Lv. 2</button>
+                <button class="constellation-node-btn"><div class="node-number-badge">3</div> Constellation Lv. 3</button>
+                <button class="constellation-node-btn"><div class="node-number-badge">4</div> Constellation Lv. 4</button>
+                <button class="constellation-node-btn"><div class="node-number-badge">5</div> Constellation Lv. 5</button>
+                <button class="constellation-node-btn"><div class="node-number-badge">6</div> Constellation Lv. 6</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 5. Talents Tab -->
+          <div id="tab-view-Talents" class="sub-tab-panel">
+            <div class="talents-container">
+              <div class="talents-list-col">
+                <div class="talent-item-card">
+                  <div class="talent-icon-placeholder">Icon</div>
+                  <div>
+                    <h4 style="font-size: 16px; margin-bottom: 4px;">Normal Attack: Hydro Strike</h4>
+                    <p style="font-size: 12px; opacity: 0.7;">Performs up to consecutive strikes.</p>
+                  </div>
+                </div>
+                <div class="talent-item-card">
+                  <div class="talent-icon-placeholder">Icon</div>
+                  <div>
+                    <h4 style="font-size: 16px; margin-bottom: 4px;">Elemental Skill</h4>
+                    <p style="font-size: 12px; opacity: 0.7;">Unleashes hydro resonance surge.</p>
+                  </div>
+                </div>
+                <div class="talent-item-card">
+                  <div class="talent-icon-placeholder">Icon</div>
+                  <div>
+                    <h4 style="font-size: 16px; margin-bottom: 4px;">Elemental Burst</h4>
+                    <p style="font-size: 12px; opacity: 0.7;">Summons tidal waves to purge foes.</p>
+                  </div>
+                </div>
+              </div>
+              <div style="flex-grow: 1; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,0.4);">
+                [ Talent Details & Passive Traits Preview ]
+              </div>
+            </div>
+          </div>
+
+          <!-- 6. Profile Tab -->
+          <div id="tab-view-Profile" class="sub-tab-panel">
+            <div class="profile-container">
+              <h3 style="font-size: 22px; margin-bottom: 4px;">Character Story & Lore</h3>
+              <p style="font-size: 13px; opacity: 0.7; margin-bottom: 16px;">Detailed background information and archived files.</p>
+              <button class="btn" style="width: 220px; border-radius: 12px;">Character Story</button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
   </div>
+
   <div id="page-achievements" class="screen-page" onclick="event.stopPropagation()">
     <div class="page-header"><span class="page-title">Achievements</span><button class="close-btn" onclick="closePage('page-achievements', event)">✕</button></div>
     <div class="page-content"></div>
@@ -672,8 +1382,364 @@
   </div>
 
   <script>
-    let isRegisterMode = false;
+    /* --- Smooth Scrollable Parallax Background Logic --- */
+    (function() {
+      const viewport = document.getElementById('artwork-viewport');
+      const backCity = document.getElementById('back-city-layer');
+      const frontCity = document.getElementById('front-city-layer');
+      const roomLayer = document.getElementById('room-layer');
+      const roomPropsLayer = document.getElementById('room-props-layer');
+      const couchSeatZone = document.getElementById('couch-seat-zone');
 
+      const friction = 0.92; // Controls how smoothly it slows down to a stop
+      const backSpeed = 0.12; // Much slower moving back city
+      const frontSpeed = 0.28; // Slower moving front city relative to main room
+      const roomSpeed = 1.0; // Main scrolling foreground room
+
+      let roomAspectRatio = 16 / 9;
+      const roomImg = new Image();
+      roomImg.onload = function() {
+        if (roomImg.naturalWidth && roomImg.naturalHeight) {
+          roomAspectRatio = roomImg.naturalWidth / roomImg.naturalHeight;
+          syncRoomPropsWidth();
+          scrollX = getCenteredRoomScrollX();
+        }
+      };
+      roomImg.src = 'https://res.cloudinary.com/ozpogcum/image/upload/v1798130165/Room.png';
+
+      function getRoomRenderedWidth() {
+        const vh = viewport ? viewport.clientHeight : window.innerHeight;
+        return vh * roomAspectRatio;
+      }
+
+      function syncRoomPropsWidth() {
+        if (roomPropsLayer) {
+          roomPropsLayer.style.width = `${getRoomRenderedWidth()}px`;
+        }
+      }
+
+      function getScrollBounds() {
+        const vw = viewport ? viewport.clientWidth : window.innerWidth;
+        const roomW = getRoomRenderedWidth();
+        const minX = Math.min(0, vw - roomW);
+        const maxX = 0;
+        return { minX, maxX, vw, roomW };
+      }
+
+      function getCenteredRoomScrollX() {
+        const { minX, maxX, vw, roomW } = getScrollBounds();
+        const centered = (vw - roomW) / 2;
+        return Math.max(minX, Math.min(maxX, centered));
+      }
+
+      let scrollX = getCenteredRoomScrollX();
+      let velocity = 0;
+
+      // Simple hook for future chibi seating
+      window.couchSeatSpots = [
+        { id: 'seat-left', xRatio: 0.36, yRatio: 0.74, chibi: null },
+        { id: 'seat-right', xRatio: 0.64, yRatio: 0.74, chibi: null }
+      ];
+      window.onCouchSeatClick = function(event) {
+        if (event) event.stopPropagation();
+        if (couchSeatZone) {
+          couchSeatZone.dispatchEvent(new CustomEvent('couch-seat-interact', {
+            detail: { spots: window.couchSeatSpots }
+          }));
+        }
+      };
+
+      window.centerRoomOnLogin = function() {
+        velocity = 0;
+        syncRoomPropsWidth();
+        scrollX = getCenteredRoomScrollX();
+      };
+
+      window.addEventListener('resize', () => {
+        syncRoomPropsWidth();
+        const { minX, maxX } = getScrollBounds();
+        scrollX = Math.max(minX, Math.min(maxX, scrollX));
+      });
+
+      let isDragging = false;
+      let lastPointerX = 0;
+
+      // Mouse Wheel / Trackpad Scrolling
+      viewport.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        velocity += -delta * 0.25;
+      }, { passive: false });
+
+      // Click & Drag Scrolling
+      viewport.addEventListener('mousedown', (e) => {
+        isDragging = true;
+        lastPointerX = e.clientX;
+        velocity = 0;
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        const deltaX = e.clientX - lastPointerX;
+        lastPointerX = e.clientX;
+        scrollX += deltaX;
+        velocity = deltaX;
+      });
+
+      window.addEventListener('mouseup', () => {
+        isDragging = false;
+      });
+
+      // Touch Scrolling (Mobile/Tablet)
+      viewport.addEventListener('touchstart', (e) => {
+        isDragging = true;
+        lastPointerX = e.touches[0].clientX;
+        velocity = 0;
+      }, { passive: true });
+
+      window.addEventListener('touchmove', (e) => {
+        if (!isDragging) return;
+        const deltaX = e.touches[0].clientX - lastPointerX;
+        lastPointerX = e.touches[0].clientX;
+        scrollX += deltaX;
+        velocity = deltaX;
+      }, { passive: true });
+
+      window.addEventListener('touchend', () => {
+        isDragging = false;
+      });
+
+      function updateParallax() {
+        const { minX, maxX } = getScrollBounds();
+
+        if (!isDragging) {
+          scrollX += velocity;
+          velocity *= friction;
+          if (Math.abs(velocity) < 0.05) {
+            velocity = 0;
+          }
+        }
+
+        if (scrollX < minX) {
+          scrollX = minX;
+          velocity = 0;
+        } else if (scrollX > maxX) {
+          scrollX = maxX;
+          velocity = 0;
+        }
+
+        if (backCity) {
+          backCity.style.backgroundPosition = `${scrollX * backSpeed}px bottom`;
+        }
+        if (frontCity) {
+          frontCity.style.backgroundPosition = `${scrollX * frontSpeed}px bottom`;
+        }
+        if (roomLayer) {
+          roomLayer.style.backgroundPosition = `${scrollX * roomSpeed}px bottom`;
+        }
+        if (roomPropsLayer) {
+          roomPropsLayer.style.transform = `translate3d(${scrollX * roomSpeed}px, 0, 0)`;
+        }
+
+        requestAnimationFrame(updateParallax);
+      }
+
+      syncRoomPropsWidth();
+      requestAnimationFrame(updateParallax);
+    })();
+
+    const GENSHIN_LEVEL_EXP_TABLE = [
+      1000, 1325, 1700, 2150, 2625, 3150, 3725, 4350, 5000, 5700,
+      6450, 7225, 8050, 8925, 9825, 10750, 11725, 12725, 13775, 14875,
+      16800, 18000, 19250, 20550, 21875, 23250, 24650, 26100, 27575, 29100,
+      30650, 32250, 33875, 35550, 37250, 38975, 40750, 42575, 44425, 46300,
+      50625, 52700, 54775, 56900, 59075, 61275, 63525, 65800, 68125, 70475,
+      76500, 79050, 81650, 84275, 86950, 89650, 92400, 95175, 98000, 100875,
+      108950, 112050, 115175, 118325, 121525, 124775, 128075, 131400, 134775, 138175,
+      148700, 152375, 156075, 159825, 163600, 167425, 171300, 175225, 179175, 183175,
+      216225, 243025, 273100, 306800, 344600, 386950, 434425, 487625, 547200
+    ];
+
+    const GENSHIN_FRIENDSHIP_EXP_TABLE = [
+      1550, 2050, 2600, 3175, 3750, 4350, 4975, 5650, 6350
+    ];
+
+    window.characterState = {
+      activeCharId: 'lumina',
+      activeTab: 'Attributes',
+      roster: [
+        {
+          id: 'lumina',
+          name: 'Lumina',
+          unlocked: true,
+          level: 1,
+          currentLevelExp: 0,
+          maxLevel: 90,
+          friendship: 1,
+          currentFriendshipExp: 0,
+          maxFriendship: 10,
+          description: 'A mysterious ray of concentrated hydro energy.',
+          artUrl: '',
+          bgUrl: 'https://i.imgur.com/IDbl526.png',
+          stats: {
+            maxHpBase: 10, maxHpBonus: 10,
+            atkBase: 10, atkBonus: 10,
+            defBase: 10, defBonus: 10,
+            elementalMastery: 10,
+            maxStamina: 10,
+            critRate: 10.0,
+            critDmg: 10.0,
+            healingBonus: 10.0,
+            incomingHealingBonus: 10.0,
+            energyRecharge: 10.0,
+            cdReduction: 10.0,
+            shieldStrength: 10.0,
+            pyroDmgBonus: 10.0, pyroRes: 10.0,
+            hydroDmgBonus: 10.0, hydroRes: 10.0,
+            anemoDmgBonus: 10.0, anemoRes: 10.0,
+            electroDmgBonus: 10.0, electroRes: 10.0,
+            dendroDmgBonus: 10.0, dendroRes: 10.0,
+            cryoDmgBonus: 10.0, cryoRes: 10.0,
+            geoDmgBonus: 10.0, geoRes: 10.0,
+            physicalDmgBonus: 10.0, physicalRes: 10.0
+          }
+        }
+      ]
+    };
+
+    function renderCharacterRoster() {
+      const rosterContainer = document.getElementById('char-roster-list');
+      if (!rosterContainer) return;
+      rosterContainer.innerHTML = '';
+
+      window.characterState.roster.forEach(char => {
+        const circle = document.createElement('div');
+        circle.className = `char-avatar-circle ${char.id === window.characterState.activeCharId ? 'active' : ''}`;
+        circle.innerText = char.name.charAt(0);
+        circle.onclick = () => selectCharacter(char.id);
+        rosterContainer.appendChild(circle);
+      });
+
+      updateCharacterDisplay();
+    }
+
+    function selectCharacter(id) {
+      window.characterState.activeCharId = id;
+      renderCharacterRoster();
+    }
+
+    function updateCharacterDisplay() {
+      const char = window.characterState.roster.find(c => c.id === window.characterState.activeCharId);
+      if (!char) return;
+
+      document.getElementById('char-name-display').innerText = char.name;
+      document.getElementById('char-lvl-val').innerText = char.level;
+      document.getElementById('char-friendship-val').innerText = char.friendship;
+      document.getElementById('char-desc-display').innerText = char.description;
+
+      if (char.level >= char.maxLevel) {
+        document.getElementById('char-lvl-xp-text').innerText = 'MAX';
+        document.getElementById('char-lvl-bar').style.width = '100%';
+      } else {
+        const reqLvlExp = GENSHIN_LEVEL_EXP_TABLE[char.level - 1] || 1000;
+        document.getElementById('char-lvl-xp-text').innerText = `${char.currentLevelExp.toLocaleString()} / ${reqLvlExp.toLocaleString()} EXP`;
+        document.getElementById('char-lvl-bar').style.width = `${(char.currentLevelExp / reqLvlExp) * 100}%`;
+      }
+
+      if (char.friendship >= char.maxFriendship) {
+        document.getElementById('char-friendship-xp-text').innerText = 'MAX';
+        document.getElementById('char-friendship-bar').style.width = '100%';
+      } else {
+        const reqFriendExp = GENSHIN_FRIENDSHIP_EXP_TABLE[char.friendship - 1] || 1550;
+        document.getElementById('char-friendship-xp-text').innerText = `${char.currentFriendshipExp.toLocaleString()} / ${reqFriendExp.toLocaleString()} EXP`;
+        document.getElementById('char-friendship-bar').style.width = `${(char.currentFriendshipExp / reqFriendExp) * 100}%`;
+      }
+
+      const customImg = document.getElementById('custom-character-img');
+      const placeholderText = document.querySelector('#character-art-placeholder span');
+      if (char.artUrl) {
+        customImg.src = char.artUrl;
+        customImg.style.display = 'block';
+        if (placeholderText) placeholderText.style.display = 'none';
+      } else {
+        customImg.style.display = 'none';
+        if (placeholderText) placeholderText.style.display = 'block';
+      }
+
+      const customBgImg = document.getElementById('custom-char-bg-img');
+      if (char.bgUrl) {
+        customBgImg.src = char.bgUrl;
+      }
+    }
+
+    window.switchCharTab = function(tabName, element) {
+      window.characterState.activeTab = tabName;
+      document.querySelectorAll('.char-nav-item').forEach(el => el.classList.remove('active'));
+      if (element) {
+        element.classList.add('active');
+      }
+
+      document.querySelectorAll('.sub-tab-panel').forEach(panel => panel.classList.remove('active'));
+      const targetPanel = document.getElementById(`tab-view-${tabName}`);
+      if (targetPanel) {
+        targetPanel.classList.add('active');
+      }
+    };
+
+    window.openFullStats = function(event) {
+      if(event) event.stopPropagation();
+      renderFullStatsContent();
+      document.getElementById('full-stats-modal').classList.add('active');
+    };
+
+    window.closeFullStats = function(event) {
+      if(event) event.stopPropagation();
+      document.getElementById('full-stats-modal').classList.remove('active');
+    };
+
+    function renderFullStatsContent() {
+      const char = window.characterState.roster.find(c => c.id === window.characterState.activeCharId);
+      if (!char || !char.stats) return;
+
+      const listContainer = document.getElementById('genshin-stats-list');
+      listContainer.innerHTML = `
+        <div class="genshin-section-heading">Base Stats</div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Max HP</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.maxHpBase.toLocaleString()}</span><span class="stat-bonus-val">+${char.stats.maxHpBonus.toLocaleString()}</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">ATK</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.atkBase.toLocaleString()}</span><span class="stat-bonus-val">+${char.stats.atkBonus.toLocaleString()}</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">DEF</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.defBase.toLocaleString()}</span><span class="stat-bonus-val">+${char.stats.defBonus.toLocaleString()}</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Elemental Mastery</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.elementalMastery.toLocaleString()}</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Max Stamina</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.maxStamina.toLocaleString()}</span></div></div>
+
+        <div class="genshin-section-heading">Advanced Stats</div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">CRIT Rate</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.critRate.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">CRIT DMG</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.critDmg.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Healing Bonus</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.healingBonus.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Incoming Healing Bonus</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.incomingHealingBonus.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Energy Recharge</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.energyRecharge.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">CD Reduction</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.cdReduction.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Shield Strength</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.shieldStrength.toFixed(1)}%</span></div></div>
+
+        <div class="genshin-section-heading">Elemental Type</div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Pyro DMG Bonus</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.pyroDmgBonus.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Pyro RES</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.pyroRes.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Hydro DMG Bonus</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.hydroDmgBonus.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Hydro RES</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.hydroRes.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Anemo DMG Bonus</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.anemoDmgBonus.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Anemo RES</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.anemoRes.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Electro DMG Bonus</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.electroDmgBonus.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Electro RES</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.electroRes.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Dendro DMG Bonus</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.dendroDmgBonus.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Dendro RES</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.dendroRes.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Cryo DMG Bonus</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.cryoDmgBonus.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Cryo RES</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.cryoRes.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Geo DMG Bonus</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.geoDmgBonus.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Geo RES</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.geoRes.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Physical DMG Bonus</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.physicalDmgBonus.toFixed(1)}%</span></div></div>
+        <div class="genshin-stat-row"><span class="genshin-stat-label">Physical RES</span><div class="genshin-stat-values"><span class="stat-base-val">${char.stats.physicalRes.toFixed(1)}%</span></div></div>
+      `;
+    }
+
+    let isRegisterMode = false;
     function toggleAuthMode() {
       isRegisterMode = !isRegisterMode;
       const title = document.getElementById('auth-title');
@@ -721,7 +1787,10 @@
     function openPage(id, event) {
       if(event) event.stopPropagation();
       closeAllUI(); 
-      document.getElementById(id).classList.add('active'); 
+      document.getElementById(id).classList.add('active');
+      if (id === 'page-characters') {
+        renderCharacterRoster();
+      }
     }
 
     function closePage(id, event) {
