@@ -156,15 +156,15 @@
     const cloudPaddingPx = 28;
 
     function getCloudBox(cloud) {
-      const rect = cloud.el.getBoundingClientRect();
-      const width = rect.width || (window.innerWidth * (cloud.widthPercent / 100));
-      const height = rect.height || (width * 0.55);
+      const width = cloud.widthPx || (window.innerWidth * (cloud.widthPercent / 100));
+      const height = cloud.heightPx || (width * 0.55);
       return {
         left: cloud.x - cloudPaddingPx,
         right: cloud.x + width + cloudPaddingPx,
         top: cloud.y - cloudPaddingPx,
         bottom: cloud.y + height + cloudPaddingPx,
-        width
+        width,
+        height
       };
     }
 
@@ -192,7 +192,6 @@
       const minY = Math.max(12, window.innerHeight * 0.04);
       const maxY = Math.max(minY + 40, window.innerHeight * 0.72 - estHeight);
 
-      // Separate clouds can drift left or right at varying speeds
       const moveLeft = Math.random() < 0.78;
       const speedMag = 11 + Math.random() * 16;
       const vx = moveLeft ? -speedMag : speedMag;
@@ -223,6 +222,7 @@
 
       const img = document.createElement('img');
       img.src = cloudImageSources[Math.floor(Math.random() * cloudImageSources.length)];
+      img.decoding = 'async';
       img.className = 'sparse-cloud-item';
       img.style.width = widthPercent + '%';
       img.style.transform = `translate3d(${chosenX}px, ${chosenY}px, 0)`;
@@ -232,7 +232,15 @@
         x: chosenX,
         y: chosenY,
         widthPercent,
+        widthPx: estWidth,
+        heightPx: estHeight,
         vx
+      };
+
+      img.onload = () => {
+        if (img.naturalWidth && img.naturalHeight) {
+          cloudObj.heightPx = estWidth * (img.naturalHeight / img.naturalWidth);
+        }
       };
 
       activeClouds.push(cloudObj);
@@ -257,9 +265,8 @@
         const c = activeClouds[i];
         const nextX = c.x + c.vx * dt;
 
-        const rect = c.el.getBoundingClientRect();
-        const width = rect.width || (window.innerWidth * (c.widthPercent / 100));
-        const height = rect.height || (width * 0.55);
+        const width = c.widthPx;
+        const height = c.heightPx;
 
         const nextBox = {
           left: nextX - cloudPaddingPx,
@@ -301,9 +308,9 @@
 
       const img = document.createElement('img');
       img.src = shootingStarUrls[Math.floor(Math.random() * shootingStarUrls.length)];
+      img.decoding = 'async';
       img.className = 'shooting-star-item';
 
-      // Can appear across the whole background
       const randomTop = 3 + Math.random() * 78;
       const randomLeft = 10 + Math.random() * 82;
       img.style.top = randomTop + '%';
@@ -364,6 +371,7 @@
       height: 100%;
       overflow: hidden;
       cursor: grab;
+      contain: strict;
     }
 
     #artwork-viewport:active {
@@ -375,6 +383,7 @@
       top: 0; left: 0; width: 100%; height: 100%;
       overflow: hidden;
       pointer-events: none;
+      contain: layout style paint;
     }
 
     #sky-layer {
@@ -403,6 +412,7 @@
       background-repeat: repeat-x;
       background-position: 0px bottom;
       background-size: auto 100%;
+      will-change: background-position;
     }
 
     #front-city-layer {
@@ -411,6 +421,7 @@
       background-repeat: repeat-x;
       background-position: 0px bottom;
       background-size: auto 100%;
+      will-change: background-position;
     }
 
     #room-layer {
@@ -419,6 +430,7 @@
       background-repeat: no-repeat;
       background-position: 0px bottom;
       background-size: auto 100%;
+      will-change: background-position;
     }
 
     /* Room-aligned props container (moves 1:1 with #room-layer) */
@@ -430,6 +442,7 @@
       z-index: 7;
       pointer-events: none;
       will-change: transform;
+      contain: layout style paint;
     }
 
     .room-prop {
@@ -1130,15 +1143,15 @@
       <div id="front-city-layer" class="layer"></div>
       <div id="room-layer" class="layer"></div>
       <div id="room-props-layer">
-        <img id="couch-prop" class="room-prop" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130166/Couch.png" alt="Couch" />
+        <img id="couch-prop" class="room-prop" decoding="async" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130166/Couch.png" alt="Couch" />
         <div id="couch-seat-zone" data-seat-spots='[{"id":"seat-1","xRatio":0.38,"yRatio":0.74},{"id":"seat-2","xRatio":0.62,"yRatio":0.74}]' onclick="window.onCouchSeatClick && window.onCouchSeatClick(event)"></div>
-        <img id="beanbag-prop" class="room-prop" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130164/Real_beanbag.png" alt="Beanbag" />
-        <img id="pillows-prop" class="room-prop" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130165/Pillows.png" alt="Pillows" />
-        <img id="counters-prop" class="room-prop" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130163/Counters.png" alt="Counters" />
-        <img id="tv-prop" class="room-prop" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130165/Tv.png" alt="TV" />
-        <img id="drink-station-prop" class="room-prop" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130165/Drink_station.png" alt="Drink Station" />
-        <img id="bar-stools-prop" class="room-prop" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130164/Bar_stools.png" alt="Bar Stools" />
-        <img id="cushions-prop" class="room-prop" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130163/Cushions.png" alt="Cushions" />
+        <img id="beanbag-prop" class="room-prop" decoding="async" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130164/Real_beanbag.png" alt="Beanbag" />
+        <img id="pillows-prop" class="room-prop" decoding="async" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130165/Pillows.png" alt="Pillows" />
+        <img id="counters-prop" class="room-prop" decoding="async" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130163/Counters.png" alt="Counters" />
+        <img id="tv-prop" class="room-prop" decoding="async" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130165/Tv.png" alt="TV" />
+        <img id="drink-station-prop" class="room-prop" decoding="async" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130165/Drink_station.png" alt="Drink Station" />
+        <img id="bar-stools-prop" class="room-prop" decoding="async" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130164/Bar_stools.png" alt="Bar Stools" />
+        <img id="cushions-prop" class="room-prop" decoding="async" src="https://res.cloudinary.com/ozpogcum/image/upload/v1798130163/Cushions.png" alt="Cushions" />
       </div>
     </div>
 
@@ -1391,21 +1404,30 @@
       const roomPropsLayer = document.getElementById('room-props-layer');
       const couchSeatZone = document.getElementById('couch-seat-zone');
 
-      const friction = 0.92; // Controls how smoothly it slows down to a stop
-      const backSpeed = 0.12; // Much slower moving back city
-      const frontSpeed = 0.28; // Slower moving front city relative to main room
-      const roomSpeed = 1.0; // Main scrolling foreground room
+      const friction = 0.92;
+      const backSpeed = 0.12;
+      const frontSpeed = 0.28;
+      const roomSpeed = 1.0;
 
       let roomAspectRatio = 16 / 9;
-      const roomImg = new Image();
-      roomImg.onload = function() {
-        if (roomImg.naturalWidth && roomImg.naturalHeight) {
-          roomAspectRatio = roomImg.naturalWidth / roomImg.naturalHeight;
-          syncRoomPropsWidth();
-          scrollX = getCenteredRoomScrollX();
+      let lastAppliedX = null;
+
+      function applyScrollStyles(x) {
+        if (x === lastAppliedX) return;
+        lastAppliedX = x;
+        if (backCity) {
+          backCity.style.backgroundPosition = `${x * backSpeed}px bottom`;
         }
-      };
-      roomImg.src = 'https://res.cloudinary.com/ozpogcum/image/upload/v1798130165/Room.png';
+        if (frontCity) {
+          frontCity.style.backgroundPosition = `${x * frontSpeed}px bottom`;
+        }
+        if (roomLayer) {
+          roomLayer.style.backgroundPosition = `${x * roomSpeed}px bottom`;
+        }
+        if (roomPropsLayer) {
+          roomPropsLayer.style.transform = `translate3d(${x * roomSpeed}px, 0, 0)`;
+        }
+      }
 
       function getRoomRenderedWidth() {
         const vh = viewport ? viewport.clientHeight : window.innerHeight;
@@ -1435,7 +1457,18 @@
       let scrollX = getCenteredRoomScrollX();
       let velocity = 0;
 
-      // Simple hook for future chibi seating
+      const roomImg = new Image();
+      roomImg.decoding = 'async';
+      roomImg.onload = function() {
+        if (roomImg.naturalWidth && roomImg.naturalHeight) {
+          roomAspectRatio = roomImg.naturalWidth / roomImg.naturalHeight;
+          syncRoomPropsWidth();
+          scrollX = getCenteredRoomScrollX();
+          applyScrollStyles(scrollX);
+        }
+      };
+      roomImg.src = 'https://res.cloudinary.com/ozpogcum/image/upload/v1798130165/Room.png';
+
       window.couchSeatSpots = [
         { id: 'seat-left', xRatio: 0.36, yRatio: 0.74, chibi: null },
         { id: 'seat-right', xRatio: 0.64, yRatio: 0.74, chibi: null }
@@ -1453,25 +1486,25 @@
         velocity = 0;
         syncRoomPropsWidth();
         scrollX = getCenteredRoomScrollX();
+        applyScrollStyles(scrollX);
       };
 
       window.addEventListener('resize', () => {
         syncRoomPropsWidth();
         const { minX, maxX } = getScrollBounds();
         scrollX = Math.max(minX, Math.min(maxX, scrollX));
+        applyScrollStyles(scrollX);
       });
 
       let isDragging = false;
       let lastPointerX = 0;
 
-      // Mouse Wheel / Trackpad Scrolling
       viewport.addEventListener('wheel', (e) => {
         e.preventDefault();
         const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
         velocity += -delta * 0.25;
       }, { passive: false });
 
-      // Click & Drag Scrolling
       viewport.addEventListener('mousedown', (e) => {
         isDragging = true;
         lastPointerX = e.clientX;
@@ -1482,15 +1515,16 @@
         if (!isDragging) return;
         const deltaX = e.clientX - lastPointerX;
         lastPointerX = e.clientX;
-        scrollX += deltaX;
+        const { minX, maxX } = getScrollBounds();
+        scrollX = Math.max(minX, Math.min(maxX, scrollX + deltaX));
         velocity = deltaX;
+        applyScrollStyles(scrollX);
       });
 
       window.addEventListener('mouseup', () => {
         isDragging = false;
       });
 
-      // Touch Scrolling (Mobile/Tablet)
       viewport.addEventListener('touchstart', (e) => {
         isDragging = true;
         lastPointerX = e.touches[0].clientX;
@@ -1501,8 +1535,10 @@
         if (!isDragging) return;
         const deltaX = e.touches[0].clientX - lastPointerX;
         lastPointerX = e.touches[0].clientX;
-        scrollX += deltaX;
+        const { minX, maxX } = getScrollBounds();
+        scrollX = Math.max(minX, Math.min(maxX, scrollX + deltaX));
         velocity = deltaX;
+        applyScrollStyles(scrollX);
       }, { passive: true });
 
       window.addEventListener('touchend', () => {
@@ -1510,41 +1546,28 @@
       });
 
       function updateParallax() {
-        const { minX, maxX } = getScrollBounds();
-
-        if (!isDragging) {
+        if (!isDragging && Math.abs(velocity) > 0.001) {
+          const { minX, maxX } = getScrollBounds();
           scrollX += velocity;
           velocity *= friction;
           if (Math.abs(velocity) < 0.05) {
             velocity = 0;
           }
-        }
-
-        if (scrollX < minX) {
-          scrollX = minX;
-          velocity = 0;
-        } else if (scrollX > maxX) {
-          scrollX = maxX;
-          velocity = 0;
-        }
-
-        if (backCity) {
-          backCity.style.backgroundPosition = `${scrollX * backSpeed}px bottom`;
-        }
-        if (frontCity) {
-          frontCity.style.backgroundPosition = `${scrollX * frontSpeed}px bottom`;
-        }
-        if (roomLayer) {
-          roomLayer.style.backgroundPosition = `${scrollX * roomSpeed}px bottom`;
-        }
-        if (roomPropsLayer) {
-          roomPropsLayer.style.transform = `translate3d(${scrollX * roomSpeed}px, 0, 0)`;
+          if (scrollX < minX) {
+            scrollX = minX;
+            velocity = 0;
+          } else if (scrollX > maxX) {
+            scrollX = maxX;
+            velocity = 0;
+          }
+          applyScrollStyles(scrollX);
         }
 
         requestAnimationFrame(updateParallax);
       }
 
       syncRoomPropsWidth();
+      applyScrollStyles(scrollX);
       requestAnimationFrame(updateParallax);
     })();
 
